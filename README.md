@@ -1,6 +1,6 @@
 # RowReady AI
 
-RowReady AI is a recruiter workspace for turning candidate information into spreadsheet rows. The Google-authenticated dashboard extracts a single candidate from pasted notes, lets a recruiter review the values, and exports an approved row in a saved client’s spreadsheet layout.
+RowReady AI is a recruiter workspace for turning candidate information into spreadsheet rows. The Google-authenticated dashboard extracts a single candidate from a resume or screening notes, lets a recruiter review the values, and exports an approved row in a saved client’s spreadsheet layout.
 
 ## Local setup
 
@@ -39,13 +39,15 @@ Open `http://localhost:3000/sign-in`. After signing in with Google, check that `
 
 ## Extract and review a candidate
 
-Paste authorized notes for one candidate or choose **Use sample** on the dashboard. **Extract details** returns editable values, missing and conflicting fields, and matched source excerpts. Confirm suggested values against the notes before using them. The server checks literal quotes and conservatively verifies quantities, pay units, dates and notice terms. It leaves unsupported values blank. It can miss conflicts the model fails to report and may flag paraphrases or unfamiliar formats for review.
+Upload one authorized PDF or DOCX, paste screening notes, or submit both. **Extract details** returns editable values and marks missing, uncertain, and conflicting fields. Each supporting quote identifies its source. A disagreement stays open until the recruiter resolves it in review. The server checks quoted text against its stated source and compares recognizable labeled facts across the resume and notes. Ambiguous layouts and unlabeled or paraphrased statements may still need manual review.
 
-The notes go to Gemini. RowReady holds the source, result and edits in memory for the current request and browser page. PostgreSQL stores usage and idempotency metadata without candidate notes, evidence or extracted values. Review your Gemini tier’s data-use and retention terms before processing real notes.
+A resume may be up to 3 MB and a PDF may have at most 15 pages. Screening notes are capped at 8,000 characters and combined source text at 30,000 characters. Enter notes or upload a text-based copy if a PDF is blank or image-only. Save an unlocked copy if the resume is password-protected. A DOCX archive is limited to 256 entries and 24 MiB of expanded content. The Node parser has an eight-second deadline and a bounded worker heap.
 
-`POST /api/extract` requires the session cookie and an `Origin` matching `BETTER_AUTH_URL`. It accepts JSON or text-only multipart with a `requestId` UUID and `notes` of up to 8,000 characters. The request body is capped at 64 KiB. Responses use the standard `data` or `error` envelope, `Cache-Control: private, no-store` and an `X-Request-Id` for diagnostics. Reusing a request UUID returns 409 without another model call. Quota exhaustion returns 429.
+RowReady holds the file, extracted text and results in memory for the request and dashboard. Gemini receives the extracted text and screening notes as separate labeled strings. The browser releases its active draft when you clear the workspace or sign out. PostgreSQL stores usage and idempotency metadata. Review your Gemini tier’s data-use and retention terms before processing real resumes.
 
-One credit is reserved before generation. The model uses one attempt, a 20-second deadline and a 4,096-output-token cap. A handled model failure, timeout or unusable result refunds the monthly credit once. Refunded requests still count toward the daily request ceiling. A hard process exit can leave a reserved credit and a duplicate request blocked. Automatic reconciliation of stale reservations has not been implemented.
+`POST /api/extract` requires the session cookie and an `Origin` matching `BETTER_AUTH_URL`. Text clients can continue sending JSON or text-only multipart with a `requestId` UUID and `notes`. An upload uses multipart with `requestId`, one `file` part, and optional `notes`. At least one source is required. A text-only body is capped at 64 KiB. An upload body allows 3 MB for the file plus 64 KiB for multipart framing and text. Responses use the standard `data` or `error` envelope, `Cache-Control: private, no-store` and an `X-Request-Id` for diagnostics.
+
+One credit covers a resume and its notes. The app reserves the credit before parsing and makes one model call with a 20-second deadline and a 4,096-output-token cap. A handled parser failure, model failure, timeout or unusable result refunds the monthly credit once. Refunded attempts still count toward the daily ceiling. Reusing a request UUID returns 409 without parsing again. Quota exhaustion returns 429. A hard process exit can leave a credit that requires manual reconciliation.
 
 ## Templates and spreadsheet export
 
@@ -55,11 +57,11 @@ Imports accept XLSX files up to 3 MB with at most 30 unique text headers and no 
 
 After extraction, select a saved template and resolve the required fields. **Manage templates** opens a separate tab so you can edit a mapping and refresh the template list without losing the current review. Confirm a value entered for a missing field or a field flagged for review. Use **Follow-up for required fields** to copy a deterministic message asking the candidate to clarify the remaining items. Unconfirmed optional values export as blank. Edits and template changes clear approval.
 
-Click **Approve candidate**, then download the XLSX or copy the headers and row as tab-separated values for Excel or Google Sheets. The app creates a fresh workbook and writes candidate text as literal cells. Clipboard export replaces cell-breaking whitespace and guards formula prefixes. The saved column order applies to both formats.
+Click **Approve candidate**, then download the XLSX or copy tab-separated values for Excel or Google Sheets. **Copy row only** is the primary clipboard action. Choose **Copy with headers** when you also need the column labels. The app creates a fresh workbook and writes candidate text as literal cells. Clipboard export replaces cell-breaking whitespace and guards formula prefixes. The saved column order applies to both formats.
 
 `GET` and `POST /api/templates` list and create templates. `PATCH` and `DELETE /api/templates/[id]` update and remove owned templates. `POST /api/templates/inspect` accepts one multipart `file` and returns `{ data: { headers } }`. All four mutations require the configured app origin.
 
-`POST /api/export` accepts an owned `templateId`, its `templateRevision`, and one to 20 `rows` with `approved: true` and canonical candidate `values`. The dashboard approves one candidate at a time. The endpoint defaults to XLSX and accepts `format: "tsv"` for clipboard use. It validates canonical values, required fields and the saved template revision before serializing a user-approved row. Approval is a recruiter action held in browser memory.
+`POST /api/export` accepts an owned `templateId`, its `templateRevision`, and one to 20 `rows` with `approved: true` and canonical candidate `values`. The dashboard approves one candidate at a time. The endpoint defaults to XLSX and accepts `format: "tsv"` for clipboard use. Set `includeHeaders: false` for row-only TSV. Existing TSV requests include headers when that flag is omitted. It validates canonical values, required fields and the saved template revision before serializing a user-approved row. Approval is a recruiter action held in browser memory.
 
 ## Checks
 
@@ -83,13 +85,13 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The browser suite starts the production build on loopback port 3201. It uses synthetic Google OAuth and Gemini responses over the production HTTP path with real PostgreSQL. It covers dashboard access, session revocation, extraction, quota handling, XLSX header import, approval, clipboard output and XLSX readback. GitHub Actions runs the static checks and build, and provisions its own PostgreSQL service for integration and browser tests.
+The browser suite starts the production build on loopback port 3201. It uses synthetic Google OAuth and Gemini responses over the production HTTP path with real PostgreSQL. It covers dashboard access, session revocation, text-only and resume extraction, parse-failure refunds, source conflicts, XLSX header import, approval, both clipboard options and XLSX readback. GitHub Actions runs the static checks and build, and provisions its own PostgreSQL service for integration and browser tests.
 
-The integration suite uses PostgreSQL to verify concurrent reservations, UTC rollovers, single refunds, account-scoped template CRUD, and required-field and revision checks at export. Phase 3 passed format check, lint, typecheck, the production build, 22 unit tests, eight PostgreSQL integration tests, and two Chromium tests locally.
+The integration suite uses PostgreSQL to verify concurrent reservations, UTC rollovers, single refunds, account-scoped template CRUD, and required-field and revision checks at export. Phase 4 passed format check, lint, typecheck, the production build, 33 unit tests, nine PostgreSQL integration tests, and two Chromium tests locally. Both document workers also parsed synthetic resumes from an isolated copy of the production route’s traced files.
 
 ## Deployment and verification
 
-Configure the environment variables on the Node host and register `https://YOUR_HOST/api/auth/callback/google` in Google Cloud. Apply checked-in migrations with `npm run db:deploy`, then run `npm run build` and `npm start`. The template-inspection route uses Node.js worker threads and requires the traced worker file to ship with the server. Better Auth handles OAuth, origin checks and cookies. The dashboard reads the server session, and the app sets private, no-store caching on authentication endpoints.
+Configure the environment variables on the Node host and register `https://YOUR_HOST/api/auth/callback/google` in Google Cloud. Apply checked-in migrations with `npm run db:deploy`, then run `npm run build` and `npm start`. Resume extraction and template inspection use Node.js worker threads. Ship the Next.js traced worker files and the PDF.js worker, CMaps, fonts and platform-matched canvas dependency with the Node 24 server. Better Auth handles OAuth, origin checks and cookies. The dashboard reads the server session, and the app sets private, no-store caching on authentication endpoints.
 
 Live Google sign-in requires `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` and an authorized Google account. Live Gemini verification requires `GEMINI_API_KEY` and `GEMINI_MODEL`. Browser verification uses synthetic endpoints for both services. Verify Google consent and callbacks, managed PostgreSQL connectivity, production HTTPS cookies, and live model quality, latency and spend when the corresponding credentials and deployment target are available.
 
@@ -99,7 +101,7 @@ Live Google sign-in requires `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` and a
 src/app/           Next.js pages, protected layout and private API routes
 src/components/    Shared layout and a shadcn/ui Button
 src/features/      Authentication, extraction, review, templates, export and usage
-src/lib/           Server environment, Better Auth, Prisma, Gemini and spreadsheet utilities
+src/lib/           Server environment, auth, Prisma, Gemini, document and spreadsheet utilities
 prisma/            Auth, usage and template models and SQL migrations
 tests/             Unit, PostgreSQL integration and Playwright suites
 .github/workflows/ GitHub Actions CI

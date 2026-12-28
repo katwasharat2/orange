@@ -13,6 +13,7 @@ export const exportRequestSchema = z.strictObject({
   templateId: templateIdSchema,
   templateRevision: templateRevisionSchema,
   format: z.enum(["xlsx", "tsv"]).default("xlsx"),
+  includeHeaders: z.boolean().optional(),
   rows: z
     .array(
       z.strictObject({

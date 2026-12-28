@@ -8,7 +8,12 @@ import { fakeModelProvider } from "../fixtures/fake-model-provider";
 vi.mock("server-only", () => ({}));
 
 function observation(field: string, value: unknown, ...quotes: string[]) {
-  return { field, value, status: "present", quotes };
+  return {
+    field,
+    value,
+    status: "present",
+    quotes: quotes.map((quote) => ({ source: "notes", quote })),
+  };
 }
 
 function setup(
@@ -167,7 +172,7 @@ describe("text extraction", () => {
     await expect(extract()).rejects.toMatchObject({
       code: "INVALID_MODEL_OUTPUT",
     });
-    expect(generate.mock.calls[0]?.[0].source).toBe(notes);
+    expect(generate.mock.calls[0]?.[0].sources.notes).toBe(notes);
     expect(generate.mock.calls[0]?.[0].instructions).not.toContain(notes);
     expect(usage.refund).toHaveBeenCalledOnce();
     expect(usage.complete).not.toHaveBeenCalled();

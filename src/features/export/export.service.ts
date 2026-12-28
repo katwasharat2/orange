@@ -35,7 +35,10 @@ export async function exportApprovedRows(
   });
 
   if (input.format === "tsv")
-    return { format: "tsv" as const, body: toTsv(template.columns, rows) };
+    return {
+      format: "tsv" as const,
+      body: toTsv(template.columns, rows, input.includeHeaders),
+    };
   return {
     format: "xlsx" as const,
     body: new Uint8Array(await createXlsx(template.columns, rows)),

@@ -24,10 +24,10 @@ export function createGeminiProvider({
   });
 
   return {
-    async generate({ instructions, source, responseSchema }, signal) {
+    async generate({ instructions, sources, responseSchema }, signal) {
       const response = await client.models.generateContent({
         model,
-        contents: JSON.stringify({ notes: source }),
+        contents: JSON.stringify(sources),
         config: {
           systemInstruction: instructions,
           responseMimeType: "application/json",
