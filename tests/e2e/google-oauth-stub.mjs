@@ -1,4 +1,4 @@
-import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 
 const { publicKey, privateKey } = generateKeyPairSync("rsa", {
   modulusLength: 2048,
@@ -10,6 +10,7 @@ const jwk = {
   alg: "RS256",
 };
 const googleIssuer = "https://accounts.google.com";
+const syntheticAccountId = randomUUID();
 const originalFetch = globalThis.fetch;
 
 function encode(value) {
@@ -22,9 +23,9 @@ function issueIdToken() {
   const claims = encode({
     iss: googleIssuer,
     aud: process.env.GOOGLE_CLIENT_ID,
-    sub: "rowready-synthetic-google-account",
+    sub: syntheticAccountId,
     name: "Synthetic Recruiter",
-    email: "recruiter@example.test",
+    email: `recruiter+${syntheticAccountId}@example.test`,
     email_verified: true,
     iat: issuedAt,
     exp: issuedAt + 300,

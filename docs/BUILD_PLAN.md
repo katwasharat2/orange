@@ -358,6 +358,8 @@ JSON responses have a consistent envelope: `{ "data": ... }` on success, `{ "err
 | POST /api/export | templateId, rows[] of human-reviewed canonical values | XLSX attachment |
 | GET /api/usage | — | Limit, used, remaining, window reset date, pilot expiry |
 
+Phase 2 extraction accepts `requestId` and one candidate's `notes` as JSON or text-only multipart. It caps the request body at 64 KiB and requires an `Origin` matching the app origin. The multipart file field becomes available with document extraction.
+
 Auth endpoints are mounted by Better Auth. All listed product APIs require a session. Authenticate first, validate untrusted bodies and enforce owner scope. Protect state-changing requests against cross-origin submission; use configured trusted origins and cookies with appropriate SameSite/Secure settings. Use 400 for malformed input, 401 without session, 404 for absent/not-owned records, 409 for conflicting/duplicate attempts, 413 for payload limit, 415 for unsupported media, 422 for unusable source or unreadable/invalid data, 429 for quota exhaustion, and appropriate 503/504 for provider outage/timeout. Return `Cache-Control: no-store` for private data. Implement a consistent `requestId` in sanitized diagnostics.
 
 ## 8. Product screens and UX
