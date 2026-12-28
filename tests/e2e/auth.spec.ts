@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import ExcelJS from "exceljs";
 
 test("redirects an anonymous dashboard request and reports an empty private session", async ({
   page,
@@ -18,6 +19,8 @@ test("redirects an anonymous dashboard request and reports an empty private sess
   });
   expect(extraction.status()).toBe(401);
   expect(extraction.headers()["cache-control"]).toContain("no-store");
+  expect((await request.get("/api/templates")).status()).toBe(401);
+  expect((await request.post("/api/export", { data: {} })).status()).toBe(401);
 
   await page.goto("/dashboard");
   await expect(page).toHaveURL("/sign-in");
@@ -26,7 +29,7 @@ test("redirects an anonymous dashboard request and reports an empty private sess
   ).toBeVisible();
 });
 
-test("extracts and edits candidate details after Google sign-in, then revokes the session", async ({
+test("imports a template, reviews a candidate and exports a spreadsheet before signing out", async ({
   page,
 }) => {
   await page.route(
@@ -74,6 +77,47 @@ test("extracts and edits candidate details after Google sign-in, then revokes th
     .map(({ name, value }) => `${name}=${value}`)
     .join("; ");
 
+  await page.getByRole("link", { name: "Templates" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Templates", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Use recruitment template" }).click();
+  await expect(page.getByLabel("Template name")).toHaveValue(
+    "Recruitment template",
+  );
+  await page.getByRole("button", { name: "Save template" }).click();
+  await expect(
+    page.getByText("Template saved.", { exact: true }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "New template", exact: true }).click();
+  await page.getByLabel("Template name").fill("Client tracker");
+  const sourceWorkbook = new ExcelJS.Workbook();
+  sourceWorkbook
+    .addWorksheet("Client")
+    .addRow(["Candidate", "Expected pay", "Notice", "Comment"]);
+  await page.getByLabel("Import XLSX headers").setInputFiles({
+    name: "synthetic-tracker.xlsx",
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: Buffer.from(
+      new Uint8Array(await sourceWorkbook.xlsx.writeBuffer()),
+    ),
+  });
+  await expect(page.getByLabel("Header 2")).toHaveValue("Expected pay");
+  await page.getByLabel("Candidate field 1").selectOption("fullName");
+  await page.getByLabel("Candidate field 2").selectOption("expectedCtcLpa");
+  await page.getByLabel("Candidate field 3").selectOption("noticePeriodDays");
+  await page.getByLabel("Required column 1").check();
+  await page.getByLabel("Required column 2").check();
+  await page.getByRole("button", { name: "Move column 2 up" }).click();
+  await expect(page.getByLabel("Header 1")).toHaveValue("Expected pay");
+  await page.getByRole("button", { name: "Save template" }).click();
+  await expect(
+    page.getByText("Template saved.", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Dashboard" }).click();
+
   const origin = new URL(page.url()).origin;
   const rejectedOrigin = await page.request.post("/api/extract", {
     headers: { origin: "https://example.test" },
@@ -112,9 +156,75 @@ test("extracts and edits candidate details after Google sign-in, then revokes th
     page.getByText("Expected CTC: 18 LPA", { exact: true }),
   ).toBeVisible();
   await expect(page.getByText("Conflict", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Official notice (days)")).toHaveValue("60");
-  await page.getByLabel("Expected CTC (LPA)").fill("17");
+  await expect(
+    page.getByRole("textbox", { name: "Official notice (days)" }),
+  ).toHaveValue("60");
+  await page
+    .getByLabel("Export template")
+    .selectOption({ label: "Client tracker" });
+  const approve = page.getByRole("button", { name: "Approve candidate" });
+  const downloadButton = page.getByRole("button", { name: "Download XLSX" });
+  await expect(approve).toBeDisabled();
+  await expect(downloadButton).toBeDisabled();
+  await page
+    .getByText("Follow-up for required fields", { exact: true })
+    .click();
+  await expect(
+    page.getByRole("textbox", { name: "Follow-up message" }),
+  ).toHaveValue(/Expected CTC/);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: "Copy follow-up" }).click();
+  await expect(
+    page.getByText("Follow-up copied.", { exact: true }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
+    "Expected CTC (LPA)",
+  );
+  const payInput = page.getByRole("textbox", { name: /Expected CTC/ });
+  await payInput.fill("17");
   await expect(page.getByText("Edited", { exact: true })).toBeVisible();
+  await page.getByLabel("Confirm Expected CTC (LPA)", { exact: true }).check();
+  await approve.click();
+  await expect(downloadButton).toBeEnabled();
+
+  await payInput.fill("18");
+  await expect(downloadButton).toBeDisabled();
+  await page.getByLabel("Confirm Expected CTC (LPA)", { exact: true }).check();
+  await approve.click();
+  await page
+    .getByLabel("Export template")
+    .selectOption({ label: "Recruitment template" });
+  await page
+    .getByLabel("Export template")
+    .selectOption({ label: "Client tracker" });
+  await expect(downloadButton).toBeDisabled();
+  await approve.click();
+
+  const downloadPromise = page.waitForEvent("download");
+  await downloadButton.click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("rowready-candidates.xlsx");
+  const spreadsheet = new ExcelJS.Workbook();
+  await spreadsheet.xlsx.readFile(await download.path());
+  const candidates = spreadsheet.worksheets[0];
+  expect(candidates.getRow(1).values).toEqual([
+    ,
+    "Expected pay",
+    "Candidate",
+    "Notice",
+    "Comment",
+  ]);
+  expect(candidates.getRow(2).getCell(1).value).toBe(18);
+  expect(candidates.getRow(2).getCell(2).value).toBe("River Example");
+  expect(candidates.getRow(2).getCell(3).value).toBeNull();
+
+  await page.getByRole("button", { name: "Copy TSV" }).click();
+  await expect(
+    page.getByText("Headers and approved row copied.", { exact: true }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    "Expected pay\tCandidate\tNotice\tComment\n18\tRiver Example\t\t",
+  );
 
   const duplicate = await page.request.post("/api/extract", {
     headers: { origin },

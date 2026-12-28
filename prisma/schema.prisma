@@ -19,6 +19,7 @@ model User {
   accounts           Account[]
   usageBuckets       UsageBucket[]
   extractionAttempts ExtractionAttempt[]
+  templates          Template[]
 
   @@unique([email])
   @@map("user")
@@ -99,4 +100,17 @@ model ExtractionAttempt {
 
   @@unique([userId, requestId])
   @@index([userId, createdAt])
+}
+
+model Template {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name      String
+  columns   Json
+  revision  Int      @default(1)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([ownerId, name])
 }

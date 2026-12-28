@@ -5,47 +5,11 @@ import {
   MAX_EXTRACTION_BODY_BYTES,
 } from "@/features/extraction/extraction.schema";
 import { ApiError } from "@/lib/http/api-error";
-
-function payloadTooLarge() {
-  return new ApiError(
-    413,
-    "PAYLOAD_TOO_LARGE",
-    "The extraction request is too large.",
-  );
-}
-
-async function readBody(request: Request) {
-  if (
-    Number(request.headers.get("content-length")) > MAX_EXTRACTION_BODY_BYTES
-  ) {
-    throw payloadTooLarge();
-  }
-
-  const buffer = new Uint8Array(MAX_EXTRACTION_BODY_BYTES);
-  const reader = request.body?.getReader();
-  let length = 0;
-  if (reader) {
-    try {
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        if (length + value.length > buffer.length) {
-          void reader.cancel().catch(() => {});
-          throw payloadTooLarge();
-        }
-        buffer.set(value, length);
-        length += value.length;
-      }
-    } finally {
-      reader.releaseLock();
-    }
-  }
-  return buffer.subarray(0, length);
-}
+import { readBoundedBody, requestMediaType } from "@/lib/http/read-request";
 
 export async function readExtractionRequest(request: Request) {
   const contentType = request.headers.get("content-type") ?? "";
-  const type = contentType.split(";")[0].trim().toLowerCase();
+  const type = requestMediaType(request);
   if (type !== "application/json" && type !== "multipart/form-data") {
     throw new ApiError(
       415,
@@ -54,7 +18,7 @@ export async function readExtractionRequest(request: Request) {
     );
   }
 
-  const bytes = await readBody(request);
+  const bytes = await readBoundedBody(request, MAX_EXTRACTION_BODY_BYTES);
   const body = new Response(bytes, {
     headers: { "content-type": contentType },
   });
