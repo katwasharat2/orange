@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { Button } from "@/components/ui/Button";
-import { authClient } from "@/lib/auth/auth-client";
+import { authClient, SIGN_OUT_COMPLETED } from "@/lib/auth/auth-client";
 
 const signOutFailure = "Couldn’t sign out. Please try again.";
 
@@ -18,6 +18,7 @@ export function SignOutButton() {
     try {
       const result = await authClient.signOut();
       if (!result.error && result.data?.success) {
+        window.dispatchEvent(new Event(SIGN_OUT_COMPLETED));
         window.location.replace("/sign-in");
         return;
       }

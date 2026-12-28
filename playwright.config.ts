@@ -23,13 +23,17 @@ export default defineConfig({
   ],
   webServer: {
     command:
-      "node --import ./tests/e2e/google-oauth-stub.mjs ./node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3201",
+      "node --import ./tests/e2e/google-oauth-stub.mjs --import ./tests/e2e/gemini-stub.mjs ./node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3201",
     env: {
       DATABASE_URL: testDatabaseUrl,
       BETTER_AUTH_URL: baseURL,
       BETTER_AUTH_SECRET: "synthetic-secret-for-isolated-playwright-tests-only",
       GOOGLE_CLIENT_ID: "rowready-e2e.apps.googleusercontent.com",
       GOOGLE_CLIENT_SECRET: "synthetic-google-secret",
+      GEMINI_API_KEY: "synthetic-gemini-key",
+      GEMINI_MODEL: "gemini-e2e",
+      FREE_MONTHLY_LIMIT: "1",
+      EXTRACTION_DAILY_LIMIT: "5",
     },
     url: `${baseURL}/sign-in`,
     timeout: 60_000,
