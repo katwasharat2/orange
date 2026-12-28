@@ -1,0 +1,9 @@
+package-lock.json
+AGENTS.md
+docs/BUILD_PLAN.md
+next-env.d.ts
+.next/
+src/generated/
+playwright-report/
+test-results/
+coverage/
