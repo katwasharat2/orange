@@ -1,6 +1,6 @@
 # RowReady AI
 
-RowReady AI is a recruiter workspace for turning candidate information into spreadsheet rows. Phase 2 adds single-candidate text extraction and an editable review screen to the Google-authenticated dashboard.
+RowReady AI is a recruiter workspace for turning candidate information into spreadsheet rows. The Google-authenticated dashboard extracts a single candidate from pasted notes, lets a recruiter review the values, and exports an approved row in a saved client’s spreadsheet layout.
 
 ## Local setup
 
@@ -47,6 +47,20 @@ The notes go to Gemini. RowReady holds the source, result and edits in memory fo
 
 One credit is reserved before generation. The model uses one attempt, a 20-second deadline and a 4,096-output-token cap. A handled model failure, timeout or unusable result refunds the monthly credit once. Refunded requests still count toward the daily request ceiling. A hard process exit can leave a reserved credit and a duplicate request blocked. Automatic reconciliation of stale reservations has not been implemented.
 
+## Templates and spreadsheet export
+
+Open **Templates** to create columns manually, save the recruitment starter, or import the first row from the first worksheet of an XLSX file. Map each column to a candidate field or leave it blank, mark required columns, and use the arrow buttons to set the saved order. Templates belong to the signed-in account. Only the template name and column mappings are saved.
+
+Imports accept XLSX files up to 3 MB with at most 30 unique text headers and no empty gaps. Header inspection screens the ZIP archive for unsafe entries and caps its expanded size at 24 MiB. A time- and memory-limited worker reads the workbook. Formulas, links, and file content beyond the headers are excluded from the template response.
+
+After extraction, select a saved template and resolve the required fields. **Manage templates** opens a separate tab so you can edit a mapping and refresh the template list without losing the current review. Confirm a value entered for a missing field or a field flagged for review. Use **Follow-up for required fields** to copy a deterministic message asking the candidate to clarify the remaining items. Unconfirmed optional values export as blank. Edits and template changes clear approval.
+
+Click **Approve candidate**, then download the XLSX or copy the headers and row as tab-separated values for Excel or Google Sheets. The app creates a fresh workbook and writes candidate text as literal cells. Clipboard export replaces cell-breaking whitespace and guards formula prefixes. The saved column order applies to both formats.
+
+`GET` and `POST /api/templates` list and create templates. `PATCH` and `DELETE /api/templates/[id]` update and remove owned templates. `POST /api/templates/inspect` accepts one multipart `file` and returns `{ data: { headers } }`. All four mutations require the configured app origin.
+
+`POST /api/export` accepts an owned `templateId`, its `templateRevision`, and one to 20 `rows` with `approved: true` and canonical candidate `values`. The dashboard approves one candidate at a time. The endpoint defaults to XLSX and accepts `format: "tsv"` for clipboard use. It validates canonical values, required fields and the saved template revision before serializing a user-approved row. Approval is a recruiter action held in browser memory.
+
 ## Checks
 
 ```sh
@@ -60,7 +74,7 @@ npm run build
 
 Use `npm run format` to apply Prettier. The production build generates Prisma Client and can run without database, Google OAuth or Gemini credentials.
 
-For the database and browser suites, set `TEST_DATABASE_URL` to a **separate, disposable** PostgreSQL database. Apply the checked-in migration to that database explicitly so local development credentials and any configured direct URL are overridden.
+For the database and browser suites, set `TEST_DATABASE_URL` to a **separate, disposable** PostgreSQL database. Apply the checked-in migrations to that database explicitly so local development credentials and any configured direct URL are overridden.
 
 ```sh
 DATABASE_URL="${TEST_DATABASE_URL:?Set a disposable test database URL}" DIRECT_DATABASE_URL="$TEST_DATABASE_URL" npm run db:deploy
@@ -69,31 +83,31 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The browser suite starts the production build on loopback port 3201. It uses synthetic Google OAuth and Gemini responses over the production HTTP path with real PostgreSQL. It covers dashboard access, session revocation, extraction and editing, idempotency, refunds and quotas. GitHub Actions runs the static checks and build, and provisions its own PostgreSQL service for integration and browser tests.
+The browser suite starts the production build on loopback port 3201. It uses synthetic Google OAuth and Gemini responses over the production HTTP path with real PostgreSQL. It covers dashboard access, session revocation, extraction, quota handling, XLSX header import, approval, clipboard output and XLSX readback. GitHub Actions runs the static checks and build, and provisions its own PostgreSQL service for integration and browser tests.
 
-The integration suite uses PostgreSQL to verify concurrent reservations, owner scope, UTC rollovers and single refunds. Phase 2 passed formatting, lint, typecheck, the production build, 13 unit tests, six PostgreSQL tests and two Chromium tests locally.
+The integration suite uses PostgreSQL to verify concurrent reservations, UTC rollovers, single refunds, account-scoped template CRUD, and required-field and revision checks at export. Phase 3 passed format check, lint, typecheck, the production build, 22 unit tests, eight PostgreSQL integration tests, and two Chromium tests locally.
 
 ## Deployment and verification
 
-Configure the environment variables on the Node host and register `https://YOUR_HOST/api/auth/callback/google` in Google Cloud. Apply checked-in migrations with `npm run db:deploy`, then run `npm run build` and `npm start`. Better Auth handles OAuth, origin checks and cookies. The dashboard reads the server session, and the app sets private, no-store caching on authentication endpoints.
+Configure the environment variables on the Node host and register `https://YOUR_HOST/api/auth/callback/google` in Google Cloud. Apply checked-in migrations with `npm run db:deploy`, then run `npm run build` and `npm start`. The template-inspection route uses Node.js worker threads and requires the traced worker file to ship with the server. Better Auth handles OAuth, origin checks and cookies. The dashboard reads the server session, and the app sets private, no-store caching on authentication endpoints.
 
-Live Google sign-in requires `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` and an authorized Google account. Live Gemini verification requires `GEMINI_API_KEY` and `GEMINI_MODEL`. Phase 2 verification used synthetic endpoints for both services. Verify Google consent and callbacks, managed PostgreSQL connectivity, production HTTPS cookies, and live model quality, latency and spend when the corresponding credentials and deployment target are available.
+Live Google sign-in requires `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` and an authorized Google account. Live Gemini verification requires `GEMINI_API_KEY` and `GEMINI_MODEL`. Browser verification uses synthetic endpoints for both services. Verify Google consent and callbacks, managed PostgreSQL connectivity, production HTTPS cookies, and live model quality, latency and spend when the corresponding credentials and deployment target are available.
 
 ## Project layout
 
 ```text
-src/app/           Next.js pages, protected layout, auth and extraction routes
+src/app/           Next.js pages, protected layout and private API routes
 src/components/    Shared layout and a shadcn/ui Button
-src/features/      Authentication, extraction, review, dashboard and usage
-src/lib/           Server environment, Better Auth, Prisma and Gemini adapter
-prisma/            Auth and usage models and checked-in SQL migrations
+src/features/      Authentication, extraction, review, templates, export and usage
+src/lib/           Server environment, Better Auth, Prisma, Gemini and spreadsheet utilities
+prisma/            Auth, usage and template models and SQL migrations
 tests/             Unit, PostgreSQL integration and Playwright suites
 .github/workflows/ GitHub Actions CI
 ```
 
 The dependency lockfile pairs Next.js 16 with React 19, Better Auth 1.7 with the matching Prisma adapter, Google GenAI SDK 3.12.0, and Prisma CLI, client and PostgreSQL driver adapter at 7.10.1. TypeScript 5.9 and ESLint 9 satisfy the Next.js lint preset and its plugins. See the official [Next.js integration](https://www.better-auth.com/docs/integrations/next), [Better Auth Prisma adapter](https://www.better-auth.com/docs/adapters/prisma), and [Prisma 7 upgrade guide](https://www.prisma.io/docs/orm/more/upgrade-guides/upgrading-versions/upgrading-to-prisma-7).
 
-Two scoped npm overrides pin patched Effect and mysql2 dependencies of the Prisma 7 CLI.
+Scoped npm overrides pin patched dependencies for Prisma and ExcelJS.
 
 After changing Better Auth options that affect the database schema, regenerate the auth models using the matching CLI, review the schema diff and create a Prisma migration.
 

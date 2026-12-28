@@ -1,5 +1,9 @@
 import "server-only";
 
+export function privateHeaders(requestId: string) {
+  return { "Cache-Control": "private, no-store", "X-Request-Id": requestId };
+}
+
 export function privateApiResponse(
   requestId: string,
   body: unknown,
@@ -7,9 +11,6 @@ export function privateApiResponse(
 ) {
   return Response.json(body, {
     status,
-    headers: {
-      "Cache-Control": "private, no-store",
-      "X-Request-Id": requestId,
-    },
+    headers: privateHeaders(requestId),
   });
 }
