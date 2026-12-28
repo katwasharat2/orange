@@ -1,0 +1,24 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: #f7f6f2;
+  --color-foreground: #23221f;
+  --color-card: #fffefa;
+  --color-muted: #645e56;
+  --color-border: #e3ded4;
+  --color-primary: #a53b18;
+  --color-primary-foreground: #ffffff;
+  --color-accent: #f8eae0;
+  --color-ring: #a53b18;
+  --color-destructive: #9b2e2e;
+}
+
+@layer base {
+  body {
+    @apply min-h-screen bg-background text-foreground antialiased;
+  }
+
+  button:enabled {
+    @apply cursor-pointer;
+  }
+}
