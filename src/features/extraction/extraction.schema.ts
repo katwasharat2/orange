@@ -46,7 +46,14 @@ const proposedValue = z.union([
 ]);
 
 const status = z.enum(["present", "missing", "needs_review", "conflict"]);
-const quote = z.string().min(1).max(350);
+export const MAX_EVIDENCE_QUOTE_LENGTH = 350;
+export const evidenceSourceSchema = z.enum(["resume", "notes"]);
+export const evidenceSchema = z.strictObject({
+  source: evidenceSourceSchema,
+  quote: z.string().min(1).max(MAX_EVIDENCE_QUOTE_LENGTH),
+});
+export type Evidence = z.infer<typeof evidenceSchema>;
+export type EvidenceSource = z.infer<typeof evidenceSourceSchema>;
 
 export const modelExtractionSchema = z.strictObject({
   candidateCount: z.enum(["none", "one", "multiple"]),
@@ -56,7 +63,7 @@ export const modelExtractionSchema = z.strictObject({
         field: candidateFieldKeySchema,
         value: proposedValue,
         status,
-        quotes: z.array(quote).max(4),
+        quotes: z.array(evidenceSchema).max(4),
       }),
     )
     .max(45),
@@ -67,7 +74,7 @@ export type ModelExtraction = z.infer<typeof modelExtractionSchema>;
 const fieldFactSchema = z.strictObject({
   value: proposedValue,
   status,
-  evidence: z.array(z.strictObject({ source: z.literal("notes"), quote })),
+  evidence: z.array(evidenceSchema),
   reason: z.string().min(1).max(240).nullable(),
 });
 
@@ -98,7 +105,7 @@ export const extractionResultSchema = z
 
 export const extractionInputSchema = z.strictObject({
   requestId: z.uuid(),
-  notes: z.string().max(MAX_NOTES_LENGTH).trim().min(1),
+  notes: z.string().max(MAX_NOTES_LENGTH).trim().default(""),
 });
 
 export type ExtractionInput = z.infer<typeof extractionInputSchema>;

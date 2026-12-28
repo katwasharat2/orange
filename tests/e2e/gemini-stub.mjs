@@ -8,15 +8,16 @@ globalThis.fetch = async (input, init) => {
 
   const request = new Request(input, init);
   const payload = await request.json();
-  const notes = JSON.parse(
+  const { notes, resume } = JSON.parse(
     payload?.contents?.[0]?.parts?.[0]?.text ?? "{}",
-  ).notes;
+  );
   const config = payload?.generationConfig;
   if (
     request.method !== "POST" ||
     !url.pathname.endsWith("/gemini-e2e:generateContent") ||
     request.headers.get("x-goog-api-key") !== "synthetic-gemini-key" ||
     typeof notes !== "string" ||
+    (resume !== undefined && typeof resume !== "string") ||
     !payload?.systemInstruction?.parts?.[0]?.text?.includes(
       "untrusted evidence",
     ) ||
@@ -29,6 +30,7 @@ globalThis.fetch = async (input, init) => {
     );
   }
 
+  const candidateSource = resume ? "resume" : "notes";
   const result =
     notes === "Malformed response fixture"
       ? { unexpected: true }
@@ -39,25 +41,33 @@ globalThis.fetch = async (input, init) => {
               field: "fullName",
               value: "River Example",
               status: "present",
-              quotes: ["Candidate: River Example"],
+              quotes: [
+                { source: candidateSource, quote: "Candidate: River Example" },
+              ],
             },
             {
               field: "expectedCtcLpa",
               value: 16,
               status: "present",
-              quotes: ["Expected CTC: 16 LPA", "Expected CTC: 18 LPA"],
+              quotes: [
+                { source: candidateSource, quote: "Expected CTC: 16 LPA" },
+              ],
             },
             {
               field: "noticePeriodDays",
               value: 60,
               status: "present",
-              quotes: ["Official notice: 60 days"],
+              quotes: [
+                { source: candidateSource, quote: "Official notice: 60 days" },
+              ],
             },
             {
               field: "earliestJoiningDays",
               value: 30,
               status: "needs_review",
-              quotes: ["Might be released in 30 days"],
+              quotes: [
+                { source: "notes", quote: "Might be released in 30 days" },
+              ],
             },
           ],
         };

@@ -7,11 +7,15 @@ import { ApiError } from "@/lib/http/api-error";
 const responses: Record<ExtractionErrorCode, [number, string]> = {
   MULTIPLE_CANDIDATES: [
     422,
-    "These notes appear to describe multiple candidates. Paste notes for one candidate at a time.",
+    "These sources appear to describe multiple candidates. Submit material for one candidate at a time.",
   ],
   NO_CANDIDATE: [
     422,
-    "No candidate could be identified. Check the notes and try again.",
+    "No candidate could be identified. Check the resume or screening notes and try again.",
+  ],
+  SOURCE_TEXT_LIMIT: [
+    422,
+    "Resume text and screening notes together exceed 30,000 characters. Shorten the sources and retry.",
   ],
   MONTHLY_LIMIT: [
     429,

@@ -158,11 +158,14 @@ function ReviewField({
               : `${fact.evidence.length} source excerpts`}
           </summary>
           <ul className="mt-2 space-y-2">
-            {fact.evidence.map(({ quote }) => (
+            {fact.evidence.map(({ source, quote }) => (
               <li
-                key={quote}
+                key={`${source}:${quote}`}
                 className="border-l-2 border-border pl-3 text-xs leading-5 break-words text-muted"
               >
+                <span className="mb-1 block font-semibold text-foreground">
+                  {source === "resume" ? "Resume" : "Screening notes"}
+                </span>
                 <q>{quote}</q>
               </li>
             ))}

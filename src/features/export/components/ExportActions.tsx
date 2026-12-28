@@ -9,25 +9,28 @@ import {
 } from "@/features/export/export.schema";
 import { ensureApiSuccess } from "@/lib/http/api-client";
 
-type ApprovedExport = Omit<ExportRequest, "format">;
+type ApprovedExport = Omit<ExportRequest, "format" | "includeHeaders">;
+type ExportAction = "xlsx" | "row" | "headers";
 
 export function ExportActions({
   approved,
 }: {
   approved: ApprovedExport | null;
 }) {
-  const [pending, setPending] = useState<ExportRequest["format"] | null>(null);
+  const [pending, setPending] = useState<ExportAction | null>(null);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const request = useRef<AbortController | null>(null);
 
   useEffect(() => () => request.current?.abort(), []);
 
-  async function exportRows(format: ExportRequest["format"]) {
+  async function exportRows(action: ExportAction) {
     if (!approved || request.current) return;
     const controller = new AbortController();
     request.current = controller;
-    setPending(format);
+    setPending(action);
+    const format = action === "xlsx" ? "xlsx" : "tsv";
+    const includeHeaders = action === "headers";
     setStatus("");
     setError("");
     try {
@@ -35,7 +38,7 @@ export function ExportActions({
         method: "POST",
         signal: controller.signal,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...approved, format }),
+        body: JSON.stringify({ ...approved, format, includeHeaders }),
       });
       await ensureApiSuccess(response);
       if (format === "tsv") {
@@ -48,7 +51,11 @@ export function ExportActions({
             "Clipboard access is unavailable. Use Download XLSX.",
           );
         }
-        setStatus("Headers and approved row copied.");
+        setStatus(
+          includeHeaders
+            ? "Headers and approved row copied."
+            : "Approved row copied.",
+        );
       } else {
         const file = await response.blob();
         if (controller.signal.aborted) return;
@@ -89,9 +96,16 @@ export function ExportActions({
         <Button
           variant="outline"
           disabled={!approved || Boolean(pending)}
-          onClick={() => exportRows("tsv")}
+          onClick={() => exportRows("row")}
         >
-          {pending === "tsv" ? "Copying…" : "Copy TSV"}
+          {pending === "row" ? "Copying…" : "Copy row only"}
+        </Button>
+        <Button
+          variant="outline"
+          disabled={!approved || Boolean(pending)}
+          onClick={() => exportRows("headers")}
+        >
+          {pending === "headers" ? "Copying…" : "Copy with headers"}
         </Button>
       </div>
       {status && (

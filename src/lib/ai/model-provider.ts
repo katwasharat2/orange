@@ -1,6 +1,8 @@
+export type ExtractionSources = { notes: string; resume?: string };
+
 export type ModelRequest = {
   instructions: string;
-  source: string;
+  sources: ExtractionSources;
   responseSchema: Record<string, unknown>;
 };
 

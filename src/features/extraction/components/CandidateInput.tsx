@@ -1,6 +1,7 @@
 import type { FormEvent } from "react";
 
 import { Button } from "@/components/ui/Button";
+import { ResumeUpload } from "@/features/extraction/components/ResumeUpload";
 import { MAX_NOTES_LENGTH } from "@/features/extraction/extraction.schema";
 
 const sampleNotes = `Candidate: River Example
@@ -15,6 +16,9 @@ Might be released in 30 days`;
 
 type CandidateInputProps = {
   notes: string;
+  file: File | null;
+  onFiles: (files: FileList) => void;
+  onRemove: () => void;
   pending: boolean;
   hasResult: boolean;
   enabled: boolean;
@@ -26,6 +30,9 @@ type CandidateInputProps = {
 
 export function CandidateInput({
   notes,
+  file,
+  onFiles,
+  onRemove,
   pending,
   hasResult,
   enabled,
@@ -41,9 +48,7 @@ export function CandidateInput({
       className="min-w-0 rounded-xl border border-border bg-card p-5 sm:p-6 lg:sticky lg:top-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <h2 className="text-lg font-semibold">
-          <label htmlFor="candidate-notes">Candidate notes</label>
-        </h2>
+        <h2 className="text-lg font-semibold">Candidate sources</h2>
         {!hasResult && (
           <Button
             variant="outline"
@@ -58,9 +63,22 @@ export function CandidateInput({
         id="candidate-notes-help"
         className="mt-2 text-sm leading-6 text-muted"
       >
-        Paste authorized screening notes for one candidate. The text is sent to
-        Gemini for extraction.
+        Upload an authorized resume or paste screening notes for one candidate.
+        Resume text and notes are sent to Gemini as separate sources.
       </p>
+      <ResumeUpload
+        file={file}
+        disabled={pending || hasResult}
+        onFiles={onFiles}
+        onRemove={onRemove}
+      />
+      <label
+        htmlFor="candidate-notes"
+        className="mt-4 block text-sm font-semibold"
+      >
+        Candidate notes{" "}
+        <span className="font-normal text-muted">(optional with a resume)</span>
+      </label>
       <textarea
         id="candidate-notes"
         value={notes}
@@ -70,7 +88,7 @@ export function CandidateInput({
         spellCheck={false}
         placeholder="Paste screening notes, an email, or a chat transcript."
         aria-describedby="candidate-notes-help candidate-notes-length"
-        className="mt-4 min-h-56 w-full resize-y rounded-lg border border-border bg-background p-3 text-sm leading-6 text-foreground outline-none placeholder:text-muted focus-visible:ring-2 focus-visible:ring-ring lg:min-h-80"
+        className="mt-2 min-h-36 w-full resize-y rounded-lg border border-border bg-background p-3 text-sm leading-6 text-foreground outline-none placeholder:text-muted focus-visible:ring-2 focus-visible:ring-ring lg:min-h-44"
       />
       <div
         className="mt-1 text-right text-xs tabular-nums text-muted"
@@ -85,8 +103,16 @@ export function CandidateInput({
             Clear workspace
           </Button>
         ) : (
-          <Button type="submit" disabled={!enabled || pending || !notes.trim()}>
+          <Button
+            type="submit"
+            disabled={!enabled || pending || (!file && !notes.trim())}
+          >
             {pending ? "Extracting…" : "Extract details"}
+          </Button>
+        )}
+        {!hasResult && !pending && (file || notes) && (
+          <Button variant="outline" onClick={onClear}>
+            Clear workspace
           </Button>
         )}
       </div>

@@ -9,6 +9,7 @@ import {
   vi,
 } from "vitest";
 
+import { extractCandidate } from "@/features/extraction/extraction.service";
 import { createUsageRepository } from "@/features/usage/usage.repository";
 import { getPrisma } from "@/lib/db/prisma";
 
@@ -168,4 +169,36 @@ it("refunds the original UTC monthly bucket after the next month begins", async 
       where: { userId_periodStart: { userId, periodStart } },
     }),
   ).resolves.toMatchObject({ used: 0 });
+});
+
+it("refunds a failed resume parse in PostgreSQL without a model call", async () => {
+  const requestId = randomUUID();
+  const generate = vi.fn(async () => ({ candidateCount: "none", facts: [] }));
+  await expect(
+    extractCandidate(
+      {
+        userId,
+        input: {
+          requestId,
+          notes: "",
+          resume: { kind: "pdf", bytes: Buffer.from("%PDF-1.4\ncorrupt") },
+        },
+      },
+      { usage, provider: { generate } },
+    ),
+  ).rejects.toMatchObject({ code: "DOCUMENT_UNREADABLE" });
+  expect(generate).not.toHaveBeenCalled();
+  await expect(
+    prisma.extractionAttempt.findUnique({
+      where: { userId_requestId: { userId, requestId } },
+    }),
+  ).resolves.toMatchObject({ state: "FAILED" });
+  await expect(
+    prisma.usageBucket.findUnique({
+      where: { userId_periodStart: { userId, periodStart } },
+    }),
+  ).resolves.toMatchObject({ used: 0 });
+  await expect(usage.reserve(userId, randomUUID())).resolves.toEqual({
+    status: "reserved",
+  });
 });

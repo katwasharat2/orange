@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import ExcelJS from "exceljs";
 
@@ -29,7 +30,7 @@ test("redirects an anonymous dashboard request and reports an empty private sess
   ).toBeVisible();
 });
 
-test("imports a template, reviews a candidate and exports a spreadsheet before signing out", async ({
+test("imports a template, reviews a resume, and exports a spreadsheet before signing out", async ({
   page,
 }) => {
   await page.route(
@@ -140,14 +141,92 @@ test("imports a template, reviews a candidate and exports a spreadsheet before s
     error: { code: "INVALID_MODEL_OUTPUT" },
   });
 
-  await page.getByRole("button", { name: "Use sample" }).click();
-  const submitted = page.waitForRequest(
-    (request) =>
-      new URL(request.url()).pathname === "/api/extract" &&
-      request.method() === "POST",
-  );
+  const corrupt = await page.request.post("/api/extract", {
+    headers: { origin },
+    multipart: {
+      requestId: randomUUID(),
+      file: {
+        name: "synthetic-corrupt.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.from("%PDF-1.4\ncorrupt"),
+      },
+    },
+  });
+  expect(corrupt.status()).toBe(422);
+  expect(await corrupt.json()).toMatchObject({
+    error: { code: "DOCUMENT_UNREADABLE" },
+  });
+
+  const textOnlyInput = {
+    requestId: randomUUID(),
+    notes: "Candidate: River Example",
+  };
+  const textOnly = await page.request.post("/api/extract", {
+    headers: { origin },
+    data: textOnlyInput,
+  });
+  expect(textOnly.status()).toBe(200);
+  expect(await textOnly.json()).toMatchObject({
+    data: {
+      fields: {
+        fullName: {
+          value: "River Example",
+          evidence: [{ source: "notes", quote: "Candidate: River Example" }],
+        },
+      },
+    },
+  });
+
+  const docx = await page.request.post("/api/extract", {
+    headers: { origin },
+    multipart: {
+      requestId: randomUUID(),
+      file: {
+        name: "synthetic-resume.docx",
+        mimeType:
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        buffer: await readFile(
+          new URL(
+            "../fixtures/documents/synthetic-resume.docx",
+            import.meta.url,
+          ),
+        ),
+      },
+    },
+  });
+  expect(docx.status()).toBe(200);
+  expect(await docx.json()).toMatchObject({
+    data: {
+      fields: {
+        fullName: {
+          value: "River Example",
+          evidence: [{ source: "resume", quote: "Candidate: River Example" }],
+        },
+      },
+    },
+  });
+
+  const file = page.getByLabel("Resume file");
+  const syntheticPdf = {
+    name: "synthetic-resume.pdf",
+    mimeType: "application/pdf",
+    buffer: await readFile(
+      new URL("../fixtures/documents/synthetic-resume.pdf", import.meta.url),
+    ),
+  };
+  await file.setInputFiles(syntheticPdf);
+  await expect(
+    page.getByText(syntheticPdf.name, { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Remove file" }).click();
+  await expect(
+    page.getByRole("button", { name: "Extract details" }),
+  ).toBeDisabled();
+  await file.setInputFiles(syntheticPdf);
+  await page
+    .getByRole("textbox", { name: /Candidate notes/ })
+    .fill("Expected CTC: 18 LPA\nMight be released in 30 days");
   await page.getByRole("button", { name: "Extract details" }).click();
-  const lastRequest = await submitted;
   await expect(page.getByLabel("Full name")).toHaveValue("River Example");
   await expect(
     page.getByText("Expected CTC: 16 LPA", { exact: true }),
@@ -156,6 +235,16 @@ test("imports a template, reviews a candidate and exports a spreadsheet before s
     page.getByText("Expected CTC: 18 LPA", { exact: true }),
   ).toBeVisible();
   await expect(page.getByText("Conflict", { exact: true })).toBeVisible();
+  const payEvidence = page
+    .getByText("Expected CTC: 16 LPA", { exact: true })
+    .locator("..");
+  const notesEvidence = page
+    .getByText("Expected CTC: 18 LPA", { exact: true })
+    .locator("..");
+  await expect(payEvidence.getByText("Resume", { exact: true })).toBeVisible();
+  await expect(
+    notesEvidence.getByText("Screening notes", { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole("textbox", { name: "Official notice (days)" }),
   ).toHaveValue("60");
@@ -218,7 +307,15 @@ test("imports a template, reviews a candidate and exports a spreadsheet before s
   expect(candidates.getRow(2).getCell(2).value).toBe("River Example");
   expect(candidates.getRow(2).getCell(3).value).toBeNull();
 
-  await page.getByRole("button", { name: "Copy TSV" }).click();
+  await page.getByRole("button", { name: "Copy row only" }).click();
+  await expect(
+    page.getByText("Approved row copied.", { exact: true }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    "18\tRiver Example\t\t",
+  );
+
+  await page.getByRole("button", { name: "Copy with headers" }).click();
   await expect(
     page.getByText("Headers and approved row copied.", { exact: true }),
   ).toBeVisible();
@@ -228,7 +325,7 @@ test("imports a template, reviews a candidate and exports a spreadsheet before s
 
   const duplicate = await page.request.post("/api/extract", {
     headers: { origin },
-    data: lastRequest.postDataJSON(),
+    data: textOnlyInput,
   });
   expect(duplicate.status()).toBe(409);
 

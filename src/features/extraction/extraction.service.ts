@@ -19,7 +19,14 @@ import type { createUsageRepository } from "@/features/usage/usage.repository";
 import {
   InvalidModelOutputError,
   type ModelProvider,
+  type ExtractionSources,
 } from "@/lib/ai/model-provider";
+
+import { readResumeText } from "@/lib/documents/document-reader";
+import {
+  MAX_DOCUMENT_TEXT_LENGTH,
+  type ValidatedResume,
+} from "@/lib/documents/upload-validation";
 
 export const MODEL_TIMEOUT_MS = 20_000;
 
@@ -31,7 +38,7 @@ type Dependencies = {
 
 async function generateWithDeadline(
   provider: ModelProvider,
-  notes: string,
+  sources: ExtractionSources,
   timeoutMs: number,
 ) {
   const controller = new AbortController();
@@ -47,7 +54,7 @@ async function generateWithDeadline(
       provider.generate(
         {
           instructions: extractionInstructions,
-          source: notes,
+          sources,
           responseSchema: extractionResponseSchema,
         },
         controller.signal,
@@ -66,7 +73,10 @@ async function generateWithDeadline(
 }
 
 export async function extractCandidate(
-  { userId, input }: { userId: string; input: ExtractionInput },
+  {
+    userId,
+    input,
+  }: { userId: string; input: ExtractionInput & { resume?: ValidatedResume } },
   { provider, usage, timeoutMs = MODEL_TIMEOUT_MS }: Dependencies,
 ) {
   if (hasMultipleCandidateHeaders(input.notes))
@@ -90,7 +100,19 @@ export async function extractCandidate(
 
   let result;
   try {
-    const output = await generateWithDeadline(provider, input.notes, timeoutMs);
+    const { notes } = input;
+    const resume = input.resume
+      ? await readResumeText(input.resume)
+      : undefined;
+    if (resume && hasMultipleCandidateHeaders(resume)) {
+      throw new ExtractionError("MULTIPLE_CANDIDATES");
+    }
+    if ((resume?.length ?? 0) + notes.length > MAX_DOCUMENT_TEXT_LENGTH) {
+      throw new ExtractionError("SOURCE_TEXT_LIMIT");
+    }
+
+    const sources = { resume, notes };
+    const output = await generateWithDeadline(provider, sources, timeoutMs);
     const parsed = modelExtractionSchema.safeParse(output);
     if (!parsed.success) throw new ExtractionError("INVALID_MODEL_OUTPUT");
     if (parsed.data.candidateCount === "multiple")
@@ -98,7 +120,7 @@ export async function extractCandidate(
     if (parsed.data.candidateCount === "none")
       throw new ExtractionError("NO_CANDIDATE");
 
-    result = verifyCandidateEvidence(randomUUID(), parsed.data, input.notes);
+    result = verifyCandidateEvidence(randomUUID(), parsed.data, sources);
   } catch (error) {
     await usage.refund(userId, input.requestId);
     throw error;

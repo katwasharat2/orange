@@ -1,6 +1,7 @@
 export type ExtractionErrorCode =
   | "MULTIPLE_CANDIDATES"
   | "NO_CANDIDATE"
+  | "SOURCE_TEXT_LIMIT"
   | "MONTHLY_LIMIT"
   | "DAILY_LIMIT"
   | "REQUEST_IN_PROGRESS"

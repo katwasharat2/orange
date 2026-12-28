@@ -29,8 +29,13 @@ function tsvCell(value: SpreadsheetCell) {
   return needsText ? `'${singleLine}` : singleLine;
 }
 
-export function toTsv(columns: TemplateColumn[], rows: SpreadsheetCell[][]) {
-  return [columns.map(({ header }) => header), ...rows]
-    .map((row) => row.map(tsvCell).join("\t"))
-    .join("\n");
+export function toTsv(
+  columns: TemplateColumn[],
+  rows: SpreadsheetCell[][],
+  includeHeaders = true,
+) {
+  const table = includeHeaders
+    ? [columns.map(({ header }) => header), ...rows]
+    : rows;
+  return table.map((row) => row.map(tsvCell).join("\t")).join("\n");
 }
