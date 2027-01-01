@@ -2,13 +2,11 @@ import type { Metadata } from "next";
 
 import { DashboardHome } from "@/features/dashboard/components/DashboardHome";
 import { requireUser } from "@/lib/auth/require-user";
-import { readGeminiEnvironment } from "@/lib/env";
+import { getAiAvailability } from "@/lib/ai/ai-config";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function DashboardPage() {
   await requireUser();
-  const extractionEnabled = Boolean(readGeminiEnvironment(process.env));
-
-  return <DashboardHome extractionEnabled={extractionEnabled} />;
+  return <DashboardHome ai={getAiAvailability(process.env)} />;
 }

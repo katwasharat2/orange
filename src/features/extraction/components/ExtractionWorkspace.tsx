@@ -15,13 +15,14 @@ import {
   type ExtractionResult,
 } from "@/features/extraction/extraction.schema";
 import { CandidateReview } from "@/features/review/components/CandidateReview";
+import type { AiAvailability } from "@/lib/ai/ai-config";
 import { SIGN_OUT_COMPLETED } from "@/lib/auth/auth-client";
 import { resumeKind } from "@/lib/documents/upload-validation";
 
 const unknownOutcome =
   "The request outcome is unknown. Starting another extraction may use a credit.";
 
-export function ExtractionWorkspace({ enabled }: { enabled: boolean }) {
+export function ExtractionWorkspace({ ai }: { ai: AiAvailability | null }) {
   const [notes, setNotes] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [result, setResult] = useState<ExtractionResult | null>(null);
@@ -80,7 +81,7 @@ export function ExtractionWorkspace({ enabled }: { enabled: boolean }) {
 
   async function runExtraction(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!enabled || inFlight.current || result) return;
+    if (!ai || inFlight.current || result) return;
     const parsed = extractionInputSchema.safeParse({
       requestId: crypto.randomUUID(),
       notes,
@@ -142,7 +143,7 @@ export function ExtractionWorkspace({ enabled }: { enabled: boolean }) {
           }}
           pending={pending}
           hasResult={Boolean(result)}
-          enabled={enabled}
+          ai={ai}
           error={error}
           onChange={(value) => {
             setNotes(value);

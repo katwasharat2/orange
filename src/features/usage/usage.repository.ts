@@ -38,7 +38,7 @@ export function createUsageRepository(
         const dayStart = new Date(Date.UTC(year, month, now.getUTCDate()));
         const periodStart = new Date(Date.UTC(year, month, 1));
 
-        // Failed attempts still count towards the daily model-call ceiling.
+        // Failed extractions still count toward the daily request ceiling.
         const dailyAttempts = await db.extractionAttempt.count({
           where: { userId, createdAt: { gte: dayStart } },
         });

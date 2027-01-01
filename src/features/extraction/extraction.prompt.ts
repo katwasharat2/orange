@@ -5,7 +5,7 @@ import { z } from "zod";
 import { modelExtractionSchema } from "@/features/extraction/extraction.schema";
 
 const responseSchema = z.toJSONSchema(modelExtractionSchema);
-// Gemini accepts the JSON Schema object without a dialect declaration.
+// Send the schema without the dialect declaration for provider compatibility.
 delete responseSchema.$schema;
 
 export const extractionResponseSchema = responseSchema;

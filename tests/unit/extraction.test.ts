@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 
 import { extractCandidate } from "@/features/extraction/extraction.service";
+import { AiError } from "@/lib/ai/ai-errors";
 import type { ModelProvider } from "@/lib/ai/model-provider";
 import { fakeModelProvider } from "../fixtures/fake-model-provider";
 
@@ -32,7 +33,7 @@ function setup(
         userId: "synthetic-recruiter",
         input: { requestId: randomUUID(), notes },
       },
-      { usage, provider, timeoutMs: 30 },
+      { usage, provider },
     );
   return { usage, extract };
 }
@@ -193,7 +194,7 @@ describe("text extraction", () => {
 
   it("refunds provider failures and timeouts without repeating generation", async () => {
     const failing = vi.fn<ModelProvider["generate"]>(async () => {
-      throw new Error("synthetic provider failure");
+      throw new AiError("PROVIDER_UNAVAILABLE");
     });
     const failure = setup("Candidate: River Example", { generate: failing });
     await expect(failure.extract()).rejects.toMatchObject({
@@ -202,16 +203,15 @@ describe("text extraction", () => {
     expect(failure.usage.refund).toHaveBeenCalledOnce();
     expect(failing).toHaveBeenCalledOnce();
 
-    const hanging = vi.fn<ModelProvider["generate"]>(
-      () => new Promise(() => {}),
-    );
-    const timeout = setup("Candidate: River Example", { generate: hanging });
+    const timedOut = vi
+      .fn<ModelProvider["generate"]>()
+      .mockRejectedValue(new AiError("PROVIDER_TIMEOUT"));
+    const timeout = setup("Candidate: River Example", { generate: timedOut });
     await expect(timeout.extract()).rejects.toMatchObject({
       code: "PROVIDER_TIMEOUT",
     });
     expect(timeout.usage.refund).toHaveBeenCalledOnce();
-    expect(hanging).toHaveBeenCalledOnce();
-    expect(hanging.mock.calls[0]?.[1].aborted).toBe(true);
+    expect(timedOut).toHaveBeenCalledOnce();
   });
 });
 

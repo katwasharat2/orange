@@ -15,17 +15,18 @@ openssl rand -base64 32
 
 Fill in `.env`. If PostgreSQL is running locally, a typical connection URL is `postgresql://USER:PASSWORD@localhost:5432/rowready`.
 
-| Variable                                   | Required value                                                                                                             |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                             | PostgreSQL connection URL used by the app. Use the deployment provider's pooled URL when available.                        |
-| `DIRECT_DATABASE_URL`                      | Optional direct URL used by the Prisma CLI. It defaults to `DATABASE_URL`. Set it when the runtime URL is pooled.          |
-| `BETTER_AUTH_SECRET`                       | Random secret of at least 32 characters. Use the value generated above.                                                    |
-| `BETTER_AUTH_URL`                          | The exact app origin. The local default is `http://localhost:3000`. Use an HTTPS origin for deployment.                    |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Credentials for a Google OAuth web application. When both are blank, the sign-in page displays an unavailable state.       |
-| `GEMINI_API_KEY`                           | Server-only Gemini Developer API key.                                                                                      |
-| `GEMINI_MODEL`                             | Gemini model ID available to your project that supports structured output. Set both Gemini variables to enable extraction. |
-| `FREE_MONTHLY_LIMIT`                       | Extraction credits per account per UTC calendar month. Default 15.                                                         |
-| `EXTRACTION_DAILY_LIMIT`                   | Admitted requests per account per UTC day, including refunded attempts. Default 10.                                        |
+| Variable                                   | Required value                                                                                                                                                                       |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL`                             | PostgreSQL connection URL used by the app. Use the deployment provider's pooled URL when available.                                                                                  |
+| `DIRECT_DATABASE_URL`                      | Optional direct URL used by the Prisma CLI. It defaults to `DATABASE_URL`. Set it when the runtime URL is pooled.                                                                    |
+| `BETTER_AUTH_SECRET`                       | Random secret of at least 32 characters. Use the value generated above.                                                                                                              |
+| `BETTER_AUTH_URL`                          | The exact app origin. The local default is `http://localhost:3000`. Use an HTTPS origin for deployment.                                                                              |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Credentials for a Google OAuth web application. When both are blank, the sign-in page displays an unavailable state.                                                                 |
+| `AI_PROVIDER`, `AI_MODEL`                  | Active extraction provider and model. Set its server-only key for a hosted provider, or configure the Ollama origin. Existing `GEMINI_API_KEY` and `GEMINI_MODEL` setups still work. |
+| `FREE_MONTHLY_LIMIT`                       | Extraction credits per account per UTC calendar month. Default 15.                                                                                                                   |
+| `EXTRACTION_DAILY_LIMIT`                   | Admitted requests per account per UTC day, including refunded attempts. Default 10.                                                                                                  |
+
+See [AI provider setup](docs/AI_PROVIDERS.md) for supported providers, model selection, fallback settings and local Ollama.
 
 Register `http://localhost:3000/api/auth/callback/google` under **Authorized redirect URIs** in Google Cloud. If the OAuth consent screen is in testing mode, add the account you will use as a test user. Use the same hostname in the browser and `BETTER_AUTH_URL`.
 
@@ -43,11 +44,11 @@ Upload one authorized PDF or DOCX, paste screening notes, or submit both. **Extr
 
 A resume may be up to 3 MB and a PDF may have at most 15 pages. Screening notes are capped at 8,000 characters and combined source text at 30,000 characters. Enter notes or upload a text-based copy if a PDF is blank or image-only. Save an unlocked copy if the resume is password-protected. A DOCX archive is limited to 256 entries and 24 MiB of expanded content. The Node parser has an eight-second deadline and a bounded worker heap.
 
-RowReady holds the file, extracted text and results in memory for the request and dashboard. Gemini receives the extracted text and screening notes as separate labeled strings. The browser releases its active draft when you clear the workspace or sign out. PostgreSQL stores usage and idempotency metadata. Review your Gemini tier’s data-use and retention terms before processing real resumes.
+RowReady holds the file, extracted text and results in memory for the request and dashboard. The dashboard names the configured primary provider and any enabled fallback. The primary receives the extracted text and screening notes as separate labeled strings. With fallback enabled, an eligible failure can send the same sources to the configured fallback. The browser releases its active draft when you clear the workspace or sign out. PostgreSQL stores usage and idempotency metadata. Review the data-use and retention terms for every enabled processor before handling real resumes.
 
 `POST /api/extract` requires the session cookie and an `Origin` matching `BETTER_AUTH_URL`. Text clients can continue sending JSON or text-only multipart with a `requestId` UUID and `notes`. An upload uses multipart with `requestId`, one `file` part, and optional `notes`. At least one source is required. A text-only body is capped at 64 KiB. An upload body allows 3 MB for the file plus 64 KiB for multipart framing and text. Responses use the standard `data` or `error` envelope, `Cache-Control: private, no-store` and an `X-Request-Id` for diagnostics.
 
-One credit covers a resume and its notes. The app reserves the credit before parsing and makes one model call with a 20-second deadline and a 4,096-output-token cap. A handled parser failure, model failure, timeout or unusable result refunds the monthly credit once. Refunded attempts still count toward the daily ceiling. Reusing a request UUID returns 409 without parsing again. Quota exhaustion returns 429. A hard process exit can leave a credit that requires manual reconciliation.
+One credit covers a resume and its notes. The app reserves the credit before parsing and uses a shared 20-second generation budget and a 4,096-output-token cap per provider call by default. Bounded retries and optional fallback use the same credit. A handled parser failure, model failure, timeout or unusable result refunds the monthly credit once. Refunded extractions still count toward the daily ceiling. Reusing a request UUID returns 409 without parsing again. Quota exhaustion returns 429. A hard process exit can leave a credit that requires manual reconciliation.
 
 ## Templates and spreadsheet export
 
@@ -74,7 +75,7 @@ npm test
 npm run build
 ```
 
-Use `npm run format` to apply Prettier. The production build generates Prisma Client and can run without database, Google OAuth or Gemini credentials.
+Use `npm run format` to apply Prettier. The production build generates Prisma Client and can run without database, Google OAuth or AI provider credentials.
 
 For the database and browser suites, set `TEST_DATABASE_URL` to a **separate, disposable** PostgreSQL database. Apply the checked-in migrations to that database explicitly so local development credentials and any configured direct URL are overridden.
 
@@ -85,15 +86,15 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The browser suite starts the production build on loopback port 3201. It uses synthetic Google OAuth and Gemini responses over the production HTTP path with real PostgreSQL. It covers dashboard access, session revocation, text-only and resume extraction, parse-failure refunds, source conflicts, XLSX header import, approval, both clipboard options and XLSX readback. GitHub Actions runs the static checks and build, and provisions its own PostgreSQL service for integration and browser tests.
+The browser suite starts the production build on loopback port 3201. It uses synthetic Google OAuth, Gemini and OpenAI responses over the production HTTP path with real PostgreSQL. It covers dashboard access, session revocation, text-only extraction through automatic fallback, PDF and DOCX extraction, parse-failure refunds, source conflicts, XLSX header import, approval, both clipboard options and XLSX readback. GitHub Actions runs the static checks and build, and provisions its own PostgreSQL service for integration and browser tests.
 
-The integration suite uses PostgreSQL to verify concurrent reservations, UTC rollovers, single refunds, account-scoped template CRUD, and required-field and revision checks at export. Phase 4 passed format check, lint, typecheck, the production build, 33 unit tests, nine PostgreSQL integration tests, and two Chromium tests locally. Both document workers also parsed synthetic resumes from an isolated copy of the production route’s traced files.
+The integration suite uses PostgreSQL to verify concurrent reservations, UTC rollovers, one credit across retries and fallback, single refunds, account-scoped template CRUD, and required-field and revision checks at export. Unit tests mock every provider transport.
 
 ## Deployment and verification
 
 Configure the environment variables on the Node host and register `https://YOUR_HOST/api/auth/callback/google` in Google Cloud. Apply checked-in migrations with `npm run db:deploy`, then run `npm run build` and `npm start`. Resume extraction and template inspection use Node.js worker threads. Ship the Next.js traced worker files and the PDF.js worker, CMaps, fonts and platform-matched canvas dependency with the Node 24 server. Better Auth handles OAuth, origin checks and cookies. The dashboard reads the server session, and the app sets private, no-store caching on authentication endpoints.
 
-Live Google sign-in requires `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` and an authorized Google account. Live Gemini verification requires `GEMINI_API_KEY` and `GEMINI_MODEL`. Browser verification uses synthetic endpoints for both services. Verify Google consent and callbacks, managed PostgreSQL connectivity, production HTTPS cookies, and live model quality, latency and spend when the corresponding credentials and deployment target are available.
+Live Google sign-in requires `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` and an authorized Google account. The optional `npm run ai:smoke` check sends fictional data to the selected provider only when explicitly enabled. Verify Google consent and callbacks, managed PostgreSQL connectivity, production HTTPS cookies, and live model quality, latency and spend when the corresponding credentials and deployment target are available.
 
 ## Project layout
 
@@ -101,9 +102,9 @@ Live Google sign-in requires `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` and a
 src/app/           Next.js pages, protected layout and private API routes
 src/components/    Shared layout and a shadcn/ui Button
 src/features/      Authentication, extraction, review, templates, export and usage
-src/lib/           Server environment, auth, Prisma, Gemini, document and spreadsheet utilities
+src/lib/           Server environment, auth, Prisma, AI providers, document and spreadsheet utilities
 prisma/            Auth, usage and template models and SQL migrations
-tests/             Unit, PostgreSQL integration and Playwright suites
+tests/             Unit, PostgreSQL integration, Playwright and opt-in live AI suites
 .github/workflows/ GitHub Actions CI
 ```
 

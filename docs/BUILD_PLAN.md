@@ -51,7 +51,7 @@ Use a **feature-based modular monolith** in a single Next.js repository. This us
 | Validation | Zod at input, provider-output and export boundaries |
 | Database | PostgreSQL, Prisma 7 with matching Prisma client/driver adapter versions |
 | Authentication | Better Auth with Prisma adapter and Google OAuth; generate auth schema from installed Better Auth version |
-| AI | Google GenAI SDK, configurable Gemini model that supports structured output; keep server-only credentials |
+| AI | Server-configured model providers, with Google GenAI SDK for Gemini and Node fetch for other supported APIs. See [AI provider setup](AI_PROVIDERS.md). |
 | Files | PDF.js text extraction, Mammoth raw-text extraction, ExcelJS XLSX import/export |
 | Tests | Vitest, React Testing Library where useful, Playwright, real PostgreSQL tests |
 | Hosting | Next.js-compatible Node hosting (e.g. Vercel) and managed PostgreSQL (e.g. Neon); use a commercial-use-compatible plan before taking payment |
@@ -66,7 +66,7 @@ flowchart TD
   A[Recruiter dashboard] --> B[Authenticated extraction API]
   B --> C[Validate input and reserve credit]
   C --> D[Extract document text if supplied]
-  D --> E[Gemini structured extraction]
+  D --> E[Configured AI provider]
   E --> F[Zod validation and evidence checks]
   F --> G[Editable browser review]
   G --> H[Approved rows and client template]
@@ -164,7 +164,8 @@ rowready/
 │   │   │   └── require-user.ts
 │   │   ├── ai/
 │   │   │   ├── model-provider.ts
-│   │   │   └── gemini-provider.ts
+│   │   │   ├── provider-factory.ts
+│   │   │   └── providers/
 │   │   ├── documents/
 │   │   │   ├── document-reader.ts
 │   │   │   ├── pdf-reader.ts
@@ -341,7 +342,7 @@ Vercel's function payload limit is relevant to multipart upload sizes. Send each
 
 Credit = one admitted candidate processing request. Atomically check and increment the monthly bucket and create a unique ExtractionAttempt in a short database transaction before expensive processing. Handle last-credit races with conditional update/serialization retry. The database transaction must never span an AI call. Use a daily cap and bounded batch concurrency; an exhausted user gets a clear 429. Duplicate request IDs return already-processing/processed status without another model call; results are not replayed because candidate data is ephemeral. Let the UI deliberately start a new request ID if recovery requires reprocessing.
 
-Refund at most once for a known provider/parser failure using an atomic state transition and decrement. Do not automatically retry ambiguous network failures. A timed-out reserved attempt can be reconciled after the maximum request lifetime; never restore credits while the request can still finalize. Pilot costs include failed attempts/retries, so monitor provider spend and configure a provider-side budget cap. Test multi-request races with real PostgreSQL.
+Refund at most once for a known provider/parser failure using an atomic state transition and decrement. An extraction has one shared, bounded retry budget for transient provider errors. A separately configured fallback may process the same sources only when explicitly enabled. Retries and fallback share the original reservation. A timed-out reserved attempt can be reconciled after the maximum request lifetime; never restore credits while the request can still finalize. Record provider attempts and usage separately from user extraction credits. Pilot costs may include failed and timed-out calls, so monitor provider spend and configure a provider-side budget cap. Test multi-request races with real PostgreSQL.
 
 ## 7. HTTP API contract
 
@@ -388,6 +389,7 @@ Desktop-first spreadsheet workflow with responsive narrow-screen stacked layout.
 | 3–4 | 2. Extraction vertical slice | Zod canonical schema, fake and Gemini adapters, text-only extraction endpoint, initial usage enforcement, dashboard input and editable output. Demo one text input and one ambiguity case. |
 | 5–6 | 3. Spreadsheet workflow | Template CRUD, XLSX header inspection, manual mapping, required fields, deterministic follow-up, approval guard, safe XLSX/TSV. Verify exported file with a spreadsheet reader. |
 | 7–8 | 4. Documents | PDF/DOCX support, limits, evidence and cross-source conflicts. Test actual generated documents, unsupported files, scans and prompt injection. |
+| After Phase 4 | AI provider refactor | Switch providers and models through server environment variables. Keep canonical extraction, usage accounting and evidence verification shared. Test all adapters with synthetic responses and cover fallback and refunds with isolated PostgreSQL. |
 | 9–10 | 5. Batch | Up to 20 entries, two concurrent requests, per-item retry/failure/approval, approved rows export. Test quota race and concurrent operations. |
 | 11–12 | 6. Pilot readiness | Usage indicator, verified manual pilot grant script, pricing, landing, actual privacy/retention notice, account isolation/deletion, deployment smoke test. Set spending caps. |
 | 13–14 | 7. Validation and launch | Run fixture accuracy evaluation, actual integration and E2E suite, fix launch blockers, verify real workflow with anonymized pilot data, provide documentation and onboard first paid users. |
@@ -429,7 +431,7 @@ MAX_FILE_BYTES=3000000
 MAX_BATCH_SIZE=20
 ```
 
-Only explicitly public non-secret configuration may use NEXT_PUBLIC_. Add database pooling suitable for deployment, verify migrations on an isolated database, and use production migration commands in the documented deployment workflow. Never reset a production database. Register localhost and production OAuth callbacks in Google Cloud, and verify both flows. Configure a paid AI tier suitable for candidate data and review its data-use/retention terms. Inform recruiters about provider processing and require permission to handle their candidates' information; validate your applicable privacy obligations with qualified advice before processing real third-party personal data. Clear ephemeral inputs; disable telemetry capture of document content. Avoid uploading originals to permanent cloud storage. Provide account/template deletion and revocation. Monitor model spend, failures and limits.
+Only explicitly public non-secret configuration may use NEXT_PUBLIC_. Add database pooling suitable for deployment, verify migrations on an isolated database, and use production migration commands in the documented deployment workflow. Never reset a production database. Register localhost and production OAuth callbacks in Google Cloud, and verify both flows. Configure a paid AI tier suitable for candidate data and review its data-use/retention terms. Show recruiters which configured primary and fallback can process candidate sources, and require permission to handle their candidates' information; validate your applicable privacy obligations with qualified advice before processing real third-party personal data. Clear ephemeral inputs; disable telemetry capture of document content. Avoid uploading originals to permanent cloud storage. Provide account/template deletion and revocation. Monitor model spend, failures and limits.
 
 ## 12. Commercial validation
 

@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { ResumeUpload } from "@/features/extraction/components/ResumeUpload";
 import { MAX_NOTES_LENGTH } from "@/features/extraction/extraction.schema";
+import type { AiAvailability } from "@/lib/ai/ai-config";
 
 const sampleNotes = `Candidate: River Example
 Current role: Frontend engineer
@@ -21,7 +22,7 @@ type CandidateInputProps = {
   onRemove: () => void;
   pending: boolean;
   hasResult: boolean;
-  enabled: boolean;
+  ai: AiAvailability | null;
   error: string;
   onChange: (notes: string) => void;
   onExtract: (event: FormEvent<HTMLFormElement>) => void;
@@ -35,7 +36,7 @@ export function CandidateInput({
   onRemove,
   pending,
   hasResult,
-  enabled,
+  ai,
   error,
   onChange,
   onExtract,
@@ -64,7 +65,18 @@ export function CandidateInput({
         className="mt-2 text-sm leading-6 text-muted"
       >
         Upload an authorized resume or paste screening notes for one candidate.
-        Resume text and notes are sent to Gemini as separate sources.
+        {ai && (
+          <>
+            {" "}
+            Resume text and notes are sent to {ai.primary} as separate sources.
+            {ai.fallback && (
+              <>
+                {" "}
+                After a temporary failure, {ai.fallback} may also process them.
+              </>
+            )}
+          </>
+        )}
       </p>
       <ResumeUpload
         file={file}
@@ -105,7 +117,7 @@ export function CandidateInput({
         ) : (
           <Button
             type="submit"
-            disabled={!enabled || pending || (!file && !notes.trim())}
+            disabled={!ai || pending || (!file && !notes.trim())}
           >
             {pending ? "Extracting…" : "Extract details"}
           </Button>
@@ -116,9 +128,9 @@ export function CandidateInput({
           </Button>
         )}
       </div>
-      {!enabled && (
+      {!ai && (
         <p className="mt-3 text-sm text-muted">
-          Extraction is unavailable until Gemini is configured.
+          Extraction is unavailable. Contact your workspace administrator.
         </p>
       )}
       {error && (

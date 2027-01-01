@@ -11,6 +11,8 @@ import {
 
 import { extractCandidate } from "@/features/extraction/extraction.service";
 import { createUsageRepository } from "@/features/usage/usage.repository";
+import { AiError } from "@/lib/ai/ai-errors";
+import { createProviderWithPolicy } from "@/lib/ai/provider-policy";
 import { getPrisma } from "@/lib/db/prisma";
 
 vi.mock("server-only", () => ({}));
@@ -202,3 +204,66 @@ it("refunds a failed resume parse in PostgreSQL without a model call", async () 
     status: "reserved",
   });
 });
+
+it.each([true, false])(
+  "keeps retry/fallback attempts separate from a single credit when fallback success is %s",
+  async (success) => {
+    const requestId = randomUUID();
+    const notes = "Candidate: River Example";
+    const primary = vi
+      .fn()
+      .mockRejectedValue(new AiError("RATE_LIMIT_EXCEEDED"));
+    const fallback = success
+      ? vi.fn().mockResolvedValue({
+          text: JSON.stringify({
+            candidateCount: "one",
+            facts: [
+              {
+                field: "fullName",
+                value: "River Example",
+                status: "present",
+                quotes: [{ source: "notes", quote: notes }],
+              },
+            ],
+          }),
+        })
+      : vi.fn().mockRejectedValue(new AiError("PROVIDER_UNAVAILABLE"));
+    const record = vi.fn();
+    const provider = createProviderWithPolicy({
+      primary: { provider: "groq", model: "fixture", generate: primary },
+      fallback: { provider: "gemini", model: "fixture", generate: fallback },
+      record,
+      timeoutMs: 1_000,
+      maxRetries: 1,
+    });
+    const extract = () =>
+      extractCandidate(
+        { userId, input: { requestId, notes } },
+        { usage, provider },
+      );
+    if (success) {
+      const result = await extract();
+      expect(result.fields.fullName.value).toBe("River Example");
+    } else {
+      await expect(extract()).rejects.toMatchObject({
+        code: "ALL_PROVIDERS_FAILED",
+      });
+    }
+    await expect(extract()).rejects.toMatchObject({
+      code: "REQUEST_ALREADY_PROCESSED",
+    });
+    expect(primary).toHaveBeenCalledTimes(2);
+    expect(fallback).toHaveBeenCalledOnce();
+    expect(record).toHaveBeenCalledTimes(3);
+    await expect(
+      prisma.extractionAttempt.findUnique({
+        where: { userId_requestId: { userId, requestId } },
+      }),
+    ).resolves.toMatchObject({ state: success ? "SUCCEEDED" : "FAILED" });
+    await expect(
+      prisma.usageBucket.findUnique({
+        where: { userId_periodStart: { userId, periodStart } },
+      }),
+    ).resolves.toMatchObject({ used: success ? 1 : 0 });
+  },
+);

@@ -16,71 +16,31 @@ import {
   type ExtractionInput,
 } from "@/features/extraction/extraction.schema";
 import type { createUsageRepository } from "@/features/usage/usage.repository";
-import {
-  InvalidModelOutputError,
-  type ModelProvider,
-  type ExtractionSources,
-} from "@/lib/ai/model-provider";
-
+import { AiError } from "@/lib/ai/ai-errors";
+import type { ModelProvider } from "@/lib/ai/model-provider";
 import { readResumeText } from "@/lib/documents/document-reader";
 import {
   MAX_DOCUMENT_TEXT_LENGTH,
   type ValidatedResume,
 } from "@/lib/documents/upload-validation";
 
-export const MODEL_TIMEOUT_MS = 20_000;
-
 type Dependencies = {
   usage: ReturnType<typeof createUsageRepository>;
   provider: ModelProvider;
-  timeoutMs?: number;
+  signal?: AbortSignal;
 };
-
-async function generateWithDeadline(
-  provider: ModelProvider,
-  sources: ExtractionSources,
-  timeoutMs: number,
-) {
-  const controller = new AbortController();
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timeout = setTimeout(() => {
-      controller.abort();
-      reject(new ExtractionError("PROVIDER_TIMEOUT"));
-    }, timeoutMs);
-  });
-  try {
-    return await Promise.race([
-      provider.generate(
-        {
-          instructions: extractionInstructions,
-          sources,
-          responseSchema: extractionResponseSchema,
-        },
-        controller.signal,
-      ),
-      deadline,
-    ]);
-  } catch (error) {
-    if (controller.signal.aborted)
-      throw new ExtractionError("PROVIDER_TIMEOUT");
-    if (error instanceof InvalidModelOutputError)
-      throw new ExtractionError("INVALID_MODEL_OUTPUT");
-    throw new ExtractionError("PROVIDER_UNAVAILABLE");
-  } finally {
-    clearTimeout(timeout);
-  }
-}
 
 export async function extractCandidate(
   {
     userId,
     input,
   }: { userId: string; input: ExtractionInput & { resume?: ValidatedResume } },
-  { provider, usage, timeoutMs = MODEL_TIMEOUT_MS }: Dependencies,
+  { provider, usage, signal = new AbortController().signal }: Dependencies,
 ) {
   if (hasMultipleCandidateHeaders(input.notes))
     throw new ExtractionError("MULTIPLE_CANDIDATES");
+
+  if (signal.aborted) throw new AiError("PROVIDER_CANCELLED");
 
   const reservation = await usage.reserve(userId, input.requestId);
   switch (reservation.status) {
@@ -112,9 +72,18 @@ export async function extractCandidate(
     }
 
     const sources = { resume, notes };
-    const output = await generateWithDeadline(provider, sources, timeoutMs);
+    const output = await provider.generate(
+      {
+        instructions: extractionInstructions,
+        sources,
+        responseSchema: extractionResponseSchema,
+        validateOutput: (value) =>
+          modelExtractionSchema.safeParse(value).success,
+      },
+      signal,
+    );
     const parsed = modelExtractionSchema.safeParse(output);
-    if (!parsed.success) throw new ExtractionError("INVALID_MODEL_OUTPUT");
+    if (!parsed.success) throw new AiError("INVALID_MODEL_OUTPUT");
     if (parsed.data.candidateCount === "multiple")
       throw new ExtractionError("MULTIPLE_CANDIDATES");
     if (parsed.data.candidateCount === "none")
