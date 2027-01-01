@@ -4,14 +4,11 @@ import { toExtractionApiError } from "@/features/extraction/extraction-http-erro
 import { extractCandidate } from "@/features/extraction/extraction.service";
 import { readExtractionRequest } from "@/features/extraction/read-extraction-request";
 import { createUsageRepository } from "@/features/usage/usage.repository";
-import { createGeminiProvider } from "@/lib/ai/gemini-provider";
+import { AiError } from "@/lib/ai/ai-errors";
+import { createModelProvider } from "@/lib/ai/provider-factory";
 import { getSessionUser } from "@/lib/auth/require-user";
 import { getPrisma } from "@/lib/db/prisma";
-import {
-  readAuthEnvironment,
-  readGeminiEnvironment,
-  readUsageLimits,
-} from "@/lib/env";
+import { readAuthEnvironment, readUsageLimits } from "@/lib/env";
 import { ApiError } from "@/lib/http/api-error";
 import { privateApiResponse } from "@/lib/http/api-response";
 
@@ -39,25 +36,29 @@ export async function POST(request: Request) {
     }
 
     const input = await readExtractionRequest(request);
-    const config = readGeminiEnvironment(process.env);
-    if (!config)
-      throw new ApiError(
-        503,
-        "EXTRACTION_UNCONFIGURED",
-        "Extraction is unavailable until Gemini is configured.",
-      );
+    const provider = createModelProvider(process.env, (attempt) =>
+      console.info({ event: "ai.provider_attempt", requestId, ...attempt }),
+    );
 
     const result = await extractCandidate(
       { userId: user.id, input },
       {
-        provider: createGeminiProvider(config),
+        provider,
+        signal: request.signal,
         usage: createUsageRepository(getPrisma(), readUsageLimits(process.env)),
       },
     );
     return privateApiResponse(requestId, { data: result });
   } catch (error) {
     const known = toExtractionApiError(error);
-    if (!known)
+    if (error instanceof AiError && error.options.variable) {
+      console.warn({
+        event: "ai.configuration_error",
+        requestId,
+        errorCategory: error.code,
+        variable: error.options.variable,
+      });
+    } else if (!known)
       console.error("Extraction request failed", {
         requestId,
         code: "INTERNAL_ERROR",

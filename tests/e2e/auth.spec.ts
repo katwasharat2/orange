@@ -64,6 +64,10 @@ test("imports a template, reviews a resume, and exports a spreadsheet before sig
   await page.getByRole("button", { name: "Continue with Google" }).click();
   await expect(page).toHaveURL("/dashboard");
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await expect(
+    page.getByText(/sent to Google Gemini as separate sources/),
+  ).toBeVisible();
+  await expect(page.getByText(/OpenAI may also process them/)).toBeVisible();
   const recruiterEmail = /^recruiter\+[0-9a-f-]+@example\.test$/;
   await expect(page.getByText(recruiterEmail)).toBeVisible();
 
@@ -159,7 +163,7 @@ test("imports a template, reviews a resume, and exports a spreadsheet before sig
 
   const textOnlyInput = {
     requestId: randomUUID(),
-    notes: "Candidate: River Example",
+    notes: "Candidate: Sky Example",
   };
   const textOnly = await page.request.post("/api/extract", {
     headers: { origin },
@@ -170,8 +174,8 @@ test("imports a template, reviews a resume, and exports a spreadsheet before sig
     data: {
       fields: {
         fullName: {
-          value: "River Example",
-          evidence: [{ source: "notes", quote: "Candidate: River Example" }],
+          value: "Sky Example",
+          evidence: [{ source: "notes", quote: "Candidate: Sky Example" }],
         },
       },
     },

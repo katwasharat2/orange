@@ -9,6 +9,10 @@ export default defineConfig({
     projects: [
       {
         extends: true,
+        test: { name: "live", include: ["tests/live/**/*.test.ts"] },
+      },
+      {
+        extends: true,
         test: { name: "unit", include: ["tests/unit/**/*.test.ts"] },
       },
       {

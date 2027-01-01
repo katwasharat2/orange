@@ -67,27 +67,11 @@ export function readGoogleCredentials(environment: Environment) {
   return result.data;
 }
 
-const geminiEnvironment = z.object({
-  apiKey: z.string().trim().min(1),
-  model: z
-    .string()
-    .trim()
-    .regex(/^(?:models\/)?gemini-[\w.-]+$/),
-});
-
 const usageLimit = z.coerce.number().int().min(1).max(10_000);
 const usageEnvironment = z.object({
   monthly: usageLimit.default(15),
   daily: usageLimit.default(10),
 });
-
-export function readGeminiEnvironment(environment: Environment) {
-  const result = geminiEnvironment.safeParse({
-    apiKey: environment.GEMINI_API_KEY,
-    model: environment.GEMINI_MODEL,
-  });
-  return result.success ? result.data : undefined;
-}
 
 export function readUsageLimits(environment: Environment) {
   const result = usageEnvironment.safeParse({

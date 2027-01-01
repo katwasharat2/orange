@@ -2,6 +2,7 @@ import {
   ExtractionError,
   type ExtractionErrorCode,
 } from "@/features/extraction/extraction-error";
+import { AiError, type AiErrorCode } from "@/lib/ai/ai-errors";
 import { ApiError } from "@/lib/http/api-error";
 
 const responses: Record<ExtractionErrorCode, [number, string]> = {
@@ -33,9 +34,13 @@ const responses: Record<ExtractionErrorCode, [number, string]> = {
     409,
     "This request was already processed. Start a new request to extract again.",
   ],
+  SESSION_ENDED: [401, "Sign in to extract candidate details."],
+};
+
+const providerResponses: Record<AiErrorCode, [number, string]> = {
   INVALID_MODEL_OUTPUT: [
     422,
-    "The model returned an unusable result. Try again with clearer candidate notes.",
+    "The extraction provider returned an unusable result. Try again or contact your workspace administrator.",
   ],
   PROVIDER_UNAVAILABLE: [
     503,
@@ -45,11 +50,47 @@ const responses: Record<ExtractionErrorCode, [number, string]> = {
     504,
     "Extraction took too long. You can start a new request.",
   ],
-  SESSION_ENDED: [401, "Sign in to extract candidate details."],
+  RATE_LIMIT_EXCEEDED: [
+    429,
+    "The extraction provider is busy. Try again later.",
+  ],
+  INVALID_API_KEY: [
+    503,
+    "The extraction provider could not authenticate. Contact your workspace administrator.",
+  ],
+  INVALID_MODEL: [
+    503,
+    "The configured extraction model is unavailable. Contact your workspace administrator.",
+  ],
+  PROVIDER_QUOTA_EXCEEDED: [
+    503,
+    "The extraction provider has reached its usage limit. Contact your workspace administrator.",
+  ],
+  UNSUPPORTED_PROVIDER: [
+    503,
+    "The extraction provider is unsupported. Contact your workspace administrator.",
+  ],
+  INVALID_AI_CONFIG: [
+    503,
+    "Extraction is unavailable until the workspace AI settings are configured.",
+  ],
+  ALL_PROVIDERS_FAILED: [
+    503,
+    "The configured extraction providers are temporarily unavailable. Try again later.",
+  ],
+  PROVIDER_REFUSED: [
+    422,
+    "The extraction provider declined this request. Review the source material before submitting it again.",
+  ],
+  PROVIDER_CANCELLED: [408, "The extraction request was cancelled."],
 };
 
 export function toExtractionApiError(error: unknown) {
   if (error instanceof ApiError) return error;
+  if (error instanceof AiError) {
+    const [status, message] = providerResponses[error.code];
+    return new ApiError(status, error.code, message);
+  }
   if (error instanceof ExtractionError) {
     const [status, message] = responses[error.code];
     return new ApiError(status, error.code, message);

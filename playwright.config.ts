@@ -23,7 +23,7 @@ export default defineConfig({
   ],
   webServer: {
     command:
-      "node --import ./tests/e2e/google-oauth-stub.mjs --import ./tests/e2e/gemini-stub.mjs ./node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3201",
+      "node --import ./tests/e2e/google-oauth-stub.mjs --import ./tests/e2e/ai-provider-stub.mjs ./node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3201",
     env: {
       DATABASE_URL: testDatabaseUrl,
       BETTER_AUTH_URL: baseURL,
@@ -31,7 +31,18 @@ export default defineConfig({
       GOOGLE_CLIENT_ID: "rowready-e2e.apps.googleusercontent.com",
       GOOGLE_CLIENT_SECRET: "synthetic-google-secret",
       GEMINI_API_KEY: "synthetic-gemini-key",
+      AI_PROVIDER: "",
+      AI_MODEL: "",
       GEMINI_MODEL: "gemini-e2e",
+      AI_OUTPUT_MODE: "schema",
+      AI_TIMEOUT_MS: "20000",
+      AI_MAX_RETRIES: "0",
+      AI_MAX_OUTPUT_TOKENS: "4096",
+      AI_FALLBACK_ENABLED: "true",
+      AI_FALLBACK_PROVIDER: "openai",
+      AI_FALLBACK_MODEL: "openai-e2e",
+      AI_FALLBACK_OUTPUT_MODE: "schema",
+      OPENAI_API_KEY: "synthetic-openai-key",
       FREE_MONTHLY_LIMIT: "3",
       EXTRACTION_DAILY_LIMIT: "7",
     },
