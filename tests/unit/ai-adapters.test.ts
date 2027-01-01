@@ -304,6 +304,40 @@ describe("provider factory and adapters", () => {
     ]);
   });
 
+  it("does not record unexpected strings in provider usage metadata", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+      Response.json({
+        candidates: [
+          {
+            content: { parts: [{ text }], role: "model" },
+            finishReason: "STOP",
+          },
+        ],
+        usageMetadata: {
+          promptTokenCount: "synthetic input",
+          candidatesTokenCount: "synthetic output",
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const record = vi.fn();
+    const provider = createModelProvider(
+      { GEMINI_MODEL: "gemini-fixture", GEMINI_API_KEY: "mock-key" },
+      record,
+    );
+    await expect(
+      provider.generate(request, new AbortController().signal),
+    ).resolves.toEqual(output);
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: "gemini",
+        inputTokens: undefined,
+        outputTokens: undefined,
+      }),
+    );
+    expect(JSON.stringify(record.mock.calls)).not.toContain("synthetic");
+  });
+
   it("forwards the abort signal through fetch", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(() => new Promise(() => {}));
     vi.stubGlobal("fetch", fetch);

@@ -30,6 +30,12 @@ export type ProviderAttempt = {
   errorCategory?: AiError["code"];
 };
 
+function reportedTokenCount(value: unknown) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : undefined;
+}
+
 function stopped(signal: AbortSignal) {
   return new AiError(
     signal.aborted ? "PROVIDER_CANCELLED" : "PROVIDER_TIMEOUT",
@@ -125,8 +131,8 @@ export function createProviderWithPolicy({
               model: target.model,
               attempt,
               durationMs: Math.round(performance.now() - started),
-              inputTokens: output?.inputTokens,
-              outputTokens: output?.outputTokens,
+              inputTokens: reportedTokenCount(output?.inputTokens),
+              outputTokens: reportedTokenCount(output?.outputTokens),
               retryCount,
               fallback: onFallback,
               errorCategory: failure?.code,
